@@ -26,8 +26,30 @@ export const PolicyConfigSchema = z
   .strict();
 
 export function loadPolicyFile(filePath: string): PolicyConfig {
-  const raw = JSON.parse(readFileSync(filePath, 'utf8')) as unknown;
-  return PolicyConfigSchema.parse(raw);
+  let fileText: string;
+  try {
+    fileText = readFileSync(filePath, 'utf8');
+  } catch (err) {
+    throw new Error(
+      `Cannot read policy file "${filePath}": ${err instanceof Error ? err.message : String(err)}`
+    );
+  }
+  let raw: unknown;
+  try {
+    raw = JSON.parse(fileText) as unknown;
+  } catch (err) {
+    throw new Error(
+      `Invalid JSON in policy file "${filePath}": ${err instanceof Error ? err.message : String(err)}`
+    );
+  }
+  const parsed = PolicyConfigSchema.safeParse(raw);
+  if (!parsed.success) {
+    const summary = parsed.error.issues
+      .map((issue) => `${issue.path.length > 0 ? issue.path.join('.') : 'root'}: ${issue.message}`)
+      .join('; ');
+    throw new Error(`Invalid policy in "${filePath}": ${summary}`);
+  }
+  return parsed.data;
 }
 
 /**

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join, resolve } from 'node:path';
@@ -16,6 +16,8 @@ import {
   buildIsolatedChildEnv,
   computeSchemaSavings,
   globMatch,
+  loadPolicyFile,
+  loadSlimMcpConfig,
   MetricsLedger,
   PolicyConfigSchema,
   PolicyGuard,
@@ -263,23 +265,155 @@ test('5. CLI --help, status, and serve binary work end-to-end under MIT', async 
 
   const helpOut = execFileSync(process.execPath, [cliBin, '--help'], { encoding: 'utf8' });
   assert.ok(helpOut.includes('slimmcp-proxy serve'));
+  assert.ok(helpOut.includes('slimmcp-proxy benchmark'));
+  assert.ok(helpOut.includes('slimmcp-proxy stats'));
+  assert.ok(helpOut.includes('slimmcp-proxy status'));
+  assert.ok(helpOut.includes('--config <path>'));
+  assert.ok(helpOut.includes('--policy <path>'));
+  assert.ok(helpOut.includes('--json'));
   const shortHelpOut = execFileSync(process.execPath, [cliBin, '-h'], { encoding: 'utf8' });
   assert.ok(shortHelpOut.includes('slimmcp-proxy serve'));
   const shortVerOut = execFileSync(process.execPath, [cliBin, '-v'], { encoding: 'utf8' }).trim();
-  assert.equal(shortVerOut, '1.0.3');
+  assert.equal(shortVerOut, '1.0.4');
   const longVerOut = execFileSync(process.execPath, [cliBin, '--version'], { encoding: 'utf8' }).trim();
-  assert.equal(longVerOut, '1.0.3');
+  assert.equal(longVerOut, '1.0.4');
+  assert.ok(helpOut.includes('does not write stats'));
 
   const statusOut = JSON.parse(execFileSync(process.execPath, [cliBin, 'status', '--home', tempHome], { encoding: 'utf8' }));
   assert.equal(statusOut.mode, 'open-source-mit');
   assert.equal(statusOut.license, 'MIT');
+
+  // Verify out-of-the-box example config works directly for serve (with example policy) and benchmark
+  const exampleConfigPath = resolve(process.cwd(), 'slimmcp.config.example.json');
+  const examplePolicyPath = resolve(process.cwd(), 'slimmcp.policy.example.json');
+  const exampleBench = JSON.parse(
+    execFileSync(process.execPath, [cliBin, 'benchmark', '--config', exampleConfigPath, '--json'], {
+      encoding: 'utf8'
+    })
+  );
+  assert.equal(exampleBench.rawToolsCount, 60);
+  assert.equal(exampleBench.reductionPercent, 97.86);
+
+  // Verify benchmark works from a non-config cwd (repo root instead of cli/) and does NOT write to SQLite ledger
+  const parentBench = JSON.parse(
+    execFileSync(process.execPath, [cliBin, 'benchmark', '--config', exampleConfigPath, '--json'], {
+      cwd: resolve(process.cwd(), '..'),
+      encoding: 'utf8'
+    })
+  );
+  assert.equal(parentBench.rawToolsCount, 60);
+  assert.equal(parentBench.reductionPercent, 97.86);
+  const preServeStats = JSON.parse(
+    execFileSync(process.execPath, [cliBin, 'stats', '--home', tempHome, '--json'], { encoding: 'utf8' })
+  );
+  assert.equal(preServeStats.sessionsCount, 0);
+
+  const exampleTransport = new StdioClientTransport({
+    command: 'node',
+    args: [cliBin, 'serve', '--config', exampleConfigPath, '--policy', examplePolicyPath, '--home', tempHome],
+    stderr: 'pipe'
+  });
+  const exampleClient = new Client({ name: 'qa-example-client', version: '1.0.4' }, { capabilities: {} });
+  try {
+    await exampleClient.connect(exampleTransport);
+    const exList = await exampleClient.listTools();
+    assert.equal(exList.tools.length, 3);
+    const exDisc = await exampleClient.callTool({
+      name: 'discover_tools',
+      arguments: { query: 'audit finance', limit: 3 }
+    });
+    const exParsed = JSON.parse((exDisc.content as Array<{ text: string }>)[0].text);
+    assert.equal(exParsed.totalIndexedTools, 60);
+
+    // Omitting required `query` or passing blank/whitespace-only `query` must fail validation cleanly
+    const missingQueryRes = await exampleClient.callTool({
+      name: 'discover_tools',
+      arguments: {}
+    });
+    assert.equal(missingQueryRes.isError, true);
+    const missingQueryMsg = String((missingQueryRes.content as Array<{ text: string }>)[0].text);
+    assert.ok(missingQueryMsg.includes('query:'));
+    assert.ok(!missingQueryMsg.includes('"code":'));
+
+    // inspect_tool_schema and invoke_tool validation errors must emit clean path: message summaries
+    const badInspectRes = await exampleClient.callTool({
+      name: 'inspect_tool_schema',
+      arguments: {}
+    });
+    assert.equal(badInspectRes.isError, true);
+    const badInspectMsg = String((badInspectRes.content as Array<{ text: string }>)[0].text);
+    assert.ok(badInspectMsg.includes('server:') && badInspectMsg.includes('tool:'));
+    assert.ok(!badInspectMsg.includes('"code":'));
+
+    const badInvokeRes = await exampleClient.callTool({
+      name: 'invoke_tool',
+      arguments: { server: '' }
+    });
+    assert.equal(badInvokeRes.isError, true);
+    const badInvokeMsg = String((badInvokeRes.content as Array<{ text: string }>)[0].text);
+    assert.ok(badInvokeMsg.includes('server:') && badInvokeMsg.includes('tool:'));
+    assert.ok(!badInvokeMsg.includes('"code":'));
+
+    const emptyQueryRes = await exampleClient.callTool({
+      name: 'discover_tools',
+      arguments: { query: '' }
+    });
+    assert.equal(emptyQueryRes.isError, true);
+
+    const blankQueryRes = await exampleClient.callTool({
+      name: 'discover_tools',
+      arguments: { query: '   ' }
+    });
+    assert.equal(blankQueryRes.isError, true);
+
+    // Explicit '*' wildcard still lists tools
+    const wildcardRes = await exampleClient.callTool({
+      name: 'discover_tools',
+      arguments: { query: '*', limit: 2 }
+    });
+    assert.ok(!wildcardRes.isError);
+    assert.equal(JSON.parse((wildcardRes.content as Array<{ text: string }>)[0].text).matches.length, 2);
+
+    // Example policy must block *:delete_* on demo-devtools
+    const delBlocked = await exampleClient.callTool({
+      name: 'invoke_tool',
+      arguments: { server: 'demo-devtools', tool: 'delete_devtools_resource_6', arguments: { targetId: '1' } }
+    });
+    assert.equal(delBlocked.isError, true);
+    assert.ok(String((delBlocked.content as Array<{ text: string }>)[0].text).includes('DENIED_BY_POLICY'));
+
+    // Example policy must allow 5 calls to *:pay_x402* on demo-finance and block the 6th with TOOL_CALL_CAP
+    for (let i = 0; i < 5; i++) {
+      const okPay = await exampleClient.callTool({
+        name: 'invoke_tool',
+        arguments: { server: 'demo-finance', tool: 'pay_x402_finance_resource_10', arguments: { targetId: `tx-${i}` } }
+      });
+      assert.ok(!okPay.isError, `Expected pay_x402 call #${i + 1} to succeed`);
+    }
+    const cappedPay = await exampleClient.callTool({
+      name: 'invoke_tool',
+      arguments: { server: 'demo-finance', tool: 'pay_x402_finance_resource_10', arguments: { targetId: 'tx-6' } }
+    });
+    assert.equal(cappedPay.isError, true);
+    assert.ok(String((cappedPay.content as Array<{ text: string }>)[0].text).includes('TOOL_CALL_CAP'));
+  } finally {
+    await exampleClient.close();
+  }
+
+  // Serve writes telemetry session + events for stats --json
+  const postServeStats = JSON.parse(
+    execFileSync(process.execPath, [cliBin, 'stats', '--home', tempHome, '--json'], { encoding: 'utf8' })
+  );
+  assert.equal(postServeStats.sessionsCount, 1);
+  assert.equal(postServeStats.blockedPolicyCalls, 1);
+  assert.equal(postServeStats.blockedCapCalls, 1);
 
   const transport = new StdioClientTransport({
     command: 'node',
     args: [cliBin, 'serve', '--config', configPath, '--home', tempHome],
     stderr: 'pipe'
   });
-  const client = new Client({ name: 'qa-test-client', version: '1.0.3' }, { capabilities: {} });
+  const client = new Client({ name: 'qa-test-client', version: '1.0.4' }, { capabilities: {} });
 
   try {
     await client.connect(transport);
@@ -293,9 +427,30 @@ test('5. CLI --help, status, and serve binary work end-to-end under MIT', async 
     const parsed = JSON.parse((callRes.content as Array<{ text: string }>)[0].text);
     assert.ok(parsed.totalIndexedTools === 60);
     assert.ok(parsed.matches.length >= 1);
+
+    // Human-readable config & policy schema validation errors
+    const badClaudePath = join(tempHome, 'bad-claude.json');
+    const badEmptyPath = join(tempHome, 'bad-empty.json');
+    const badPolicyPath = join(tempHome, 'bad-policy.json');
+    writeFileSync(badClaudePath, JSON.stringify({ mcpServers: { brokenSrv: {} } }));
+    writeFileSync(badEmptyPath, JSON.stringify({ server: [] }));
+    writeFileSync(badPolicyPath, JSON.stringify({ defaultAction: 'maybe' }));
+
+    assert.throws(
+      () => loadSlimMcpConfig(badClaudePath),
+      (err: Error) => err.message.includes('mcpServers') && err.message.includes('brokenSrv') && !err.message.includes('"servers"')
+    );
+    assert.throws(
+      () => loadSlimMcpConfig(badEmptyPath),
+      (err: Error) => err.message.includes('servers') && err.message.includes('mcpServers')
+    );
+    assert.throws(
+      () => loadPolicyFile(badPolicyPath),
+      (err: Error) => err.message.includes('Invalid policy') && err.message.includes('defaultAction')
+    );
   } finally {
     await client.close();
-    rmSync(tempHome, { recursive: true, force: true });
+    rmSync(tempHome, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }
 });
 
@@ -650,6 +805,28 @@ test('8. UpstreamManager isolates child env from host CI secrets and enforces ti
     } finally {
       await noisyUpstream.closeAll();
     }
+
+    // Verify connectAll closes already-connected upstreams if a subsequent upstream fails mid-loop
+    const partialUpstream = new UpstreamManager({ connectTimeoutMs: 15000, requestTimeoutMs: 5000 });
+    await assert.rejects(
+      partialUpstream.connectAll([
+        {
+          id: 'good-first',
+          command: process.execPath,
+          args: ['./dist/src/cli.js', 'demo-upstream', '--server=first', '--count=2']
+        },
+        {
+          id: 'bad-second',
+          command: process.execPath,
+          args: ['./dist/src/does-not-exist-upstream.js']
+        }
+      ]),
+      /Failed to start upstream "bad-second"/
+    );
+    await assert.rejects(
+      partialUpstream.callTool('good-first', 'list_first_resource_1', {}),
+      /Unknown upstream server "good-first"/
+    );
 
     // Verify SlimProxyCore redacts secrets inside thrown upstream error messages
     const errLedger = new MetricsLedger(':memory:');

@@ -71,7 +71,7 @@ export const META_TOOLS: RawMcpTool[] = [
 ];
 
 const DiscoverInputSchema = z.object({
-  query: z.string().default('*'),
+  query: z.string().trim().min(1, 'query must be a non-empty keyword or "*"'),
   server: z.string().optional(),
   limit: z.number().int().min(1).max(25).optional()
 });
@@ -86,6 +86,12 @@ const InvokeInputSchema = z.object({
   tool: z.string().min(1),
   arguments: z.record(z.unknown()).optional()
 });
+
+function formatToolArgIssues(error: z.ZodError): string {
+  return error.issues
+    .map((i) => `${i.path.join('.') || 'args'}: ${i.message}`)
+    .join('; ');
+}
 
 export interface SlimProxyRuntimeOptions {
   config: SlimMcpConfig;
@@ -131,7 +137,7 @@ export class SlimProxyCore {
     if (name === 'discover_tools') {
       const parsed = DiscoverInputSchema.safeParse(rawArgs ?? {});
       if (!parsed.success) {
-        const errText = sanitizeError(`Invalid discover_tools args: ${parsed.error.message}`).text;
+        const errText = sanitizeError(`Invalid discover_tools args: ${formatToolArgIssues(parsed.error)}`).text;
         return {
           isError: true,
           content: [{ type: 'text', text: errText }]
@@ -170,7 +176,7 @@ export class SlimProxyCore {
     if (name === 'inspect_tool_schema') {
       const parsed = InspectInputSchema.safeParse(rawArgs ?? {});
       if (!parsed.success) {
-        const errText = sanitizeError(`Invalid inspect_tool_schema args: ${parsed.error.message}`).text;
+        const errText = sanitizeError(`Invalid inspect_tool_schema args: ${formatToolArgIssues(parsed.error)}`).text;
         return {
           isError: true,
           content: [{ type: 'text', text: errText }]
@@ -231,7 +237,7 @@ export class SlimProxyCore {
     if (name === 'invoke_tool') {
       const parsed = InvokeInputSchema.safeParse(rawArgs ?? {});
       if (!parsed.success) {
-        const errText = sanitizeError(`Invalid invoke_tool args: ${parsed.error.message}`).text;
+        const errText = sanitizeError(`Invalid invoke_tool args: ${formatToolArgIssues(parsed.error)}`).text;
         return {
           isError: true,
           content: [{ type: 'text', text: errText }]

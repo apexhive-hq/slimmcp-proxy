@@ -25,7 +25,7 @@ ENV SLIMMCP_HOME=/tmp/slimmcp
 COPY --from=builder /build/package.json ./
 COPY --from=builder /build/node_modules ./node_modules
 COPY --from=builder /build/dist ./dist
-COPY cli/slimmcp.policy.example.json README.md LICENSE ./
+COPY cli/slimmcp.config.example.json cli/slimmcp.policy.example.json README.md LICENSE ./
 
 RUN mkdir -p /tmp/slimmcp && chown -R node:node /app /tmp/slimmcp
 USER node

@@ -1,6 +1,6 @@
 {
   "name": "slimmcp-proxy",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "mcpName": "io.github.apexhive-hq/slimmcp-proxy",
   "description": "Progressive-disclosure Meta-MCP proxy (MIT) supporting stdio, Streamable-HTTP, and SSE upstreams with BM25 discovery, secret redaction, and RBAC policy guardrails.",
   "license": "MIT",
@@ -16,7 +16,7 @@
   "main": "./dist/src/index.js",
   "types": "./dist/src/index.d.ts",
   "files": [
-    "dist",
+    "dist/src",
     "README.md",
     "slimmcp.config.example.json",
     "slimmcp.policy.example.json"

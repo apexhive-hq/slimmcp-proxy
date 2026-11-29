@@ -1,4 +1,4 @@
-# `slimmcp-proxy` CLI (`v1.0.3`)
+# `slimmcp-proxy` CLI (`v1.0.4`)
 
 > Stop AI agents from burning context tokens loading dozens of unused MCP tool schemas. `slimmcp-proxy` exposes 3 lightweight meta-tools for BM25 discovery, lazy schema lookup, secret redaction, and RBAC across `stdio` and remote Streamable-HTTP / SSE upstream MCP servers (`Node.js >= 22.13.0`, Node 22/24 LTS).
 >
@@ -15,7 +15,9 @@ npx -y slimmcp-proxy --help
 npx -y slimmcp-proxy serve --config /abs/path/to/mcp-servers.json
 ```
 
-### Build from Source
+### Build & Run Out-of-the-Box from Source
+
+`slimmcp.config.example.json` connects 3 built-in `stdio` demo MCP servers (`60` tools total via `demo-upstream`) so `serve` and `benchmark` run immediately with no placeholder paths:
 
 ```bash
 git clone https://github.com/apexhive-hq/slimmcp-proxy.git
@@ -23,11 +25,14 @@ cd slimmcp-proxy/cli
 pnpm install --ignore-scripts
 pnpm run build
 
-# Measure initial & 1-turn context savings on the 60-tool real stdio fixture
+# Serve immediately with the runnable 3-server example config & RBAC policy
+node dist/src/cli.js serve --config slimmcp.config.example.json --policy slimmcp.policy.example.json
+
+# Measure initial & 1-turn context savings on the 60-tool stdio fixture (does not write telemetry)
 pnpm run benchmark
 
-# Serve over stdio with optional RBAC & spend-cap guardrails
-node dist/src/cli.js serve --config slimmcp.benchmark.config.json --policy slimmcp.policy.example.json
+# Inspect cumulative SQLite telemetry recorded by `serve` sessions
+node dist/src/cli.js stats --json
 ```
 
 ---

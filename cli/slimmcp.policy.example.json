@@ -10,7 +10,7 @@
       "action": "deny"
     },
     {
-      "pattern": "finance:pay_x402*",
+      "pattern": "*:pay_x402*",
       "action": "allow",
       "maxCallsPerSession": 5,
       "estimatedX402AtomicUsdc": 10000

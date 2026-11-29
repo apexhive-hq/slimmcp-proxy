@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
 import { z } from 'zod';
 import type { SlimMcpConfig, UpstreamServerConfig } from './types.js';
 import { validateUpstreamUrl } from './upstream.js';
@@ -63,16 +64,52 @@ const ClaudeStyleConfigSchema = z.object({
   redaction: RedactionSchema
 });
 
+function formatZodIssues(error: z.ZodError): string {
+  return error.issues
+    .map((issue) => {
+      const path = issue.path.length > 0 ? issue.path.join('.') : 'root';
+      return `${path}: ${issue.message}`;
+    })
+    .join('; ');
+}
+
 /**
  * Loads either native `{ servers: [...] }` config or standard Claude/Cursor `{ mcpServers: { id: {...} } }` JSON,
  * supporting both stdio (`command`) and remote Streamable-HTTP / SSE (`url`) upstreams.
  */
 export function loadSlimMcpConfig(filePath: string): SlimMcpConfig {
-  const raw = JSON.parse(readFileSync(filePath, 'utf8')) as unknown;
+  const absPath = resolve(filePath);
+  const configDir = dirname(absPath);
+  let fileText: string;
+  try {
+    fileText = readFileSync(absPath, 'utf8');
+  } catch (err) {
+    throw new Error(
+      `Cannot read SlimMCP config "${filePath}": ${err instanceof Error ? err.message : String(err)}`
+    );
+  }
+
+  let raw: unknown;
+  try {
+    raw = JSON.parse(fileText) as unknown;
+  } catch (err) {
+    throw new Error(
+      `Invalid JSON in SlimMCP config "${filePath}": ${err instanceof Error ? err.message : String(err)}`
+    );
+  }
+
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+    throw new Error(
+      `Invalid SlimMCP config in "${filePath}": expected a JSON object with either { "servers": [...] } or { "mcpServers": { ... } }.`
+    );
+  }
 
   const nativeParsed = NativeConfigSchema.safeParse(raw);
   if (nativeParsed.success) {
-    return nativeParsed.data;
+    return {
+      ...nativeParsed.data,
+      configDir
+    };
   }
 
   const claudeParsed = ClaudeStyleConfigSchema.safeParse(raw);
@@ -88,11 +125,23 @@ export function loadSlimMcpConfig(filePath: string): SlimMcpConfig {
     }
     return {
       servers,
+      configDir,
       redaction: claudeParsed.data.redaction
     };
   }
 
+  if ('mcpServers' in raw) {
+    throw new Error(
+      `Invalid SlimMCP config in "${filePath}" (mcpServers format): ${formatZodIssues(claudeParsed.error)}`
+    );
+  }
+  if ('servers' in raw) {
+    throw new Error(
+      `Invalid SlimMCP config in "${filePath}" (servers format): ${formatZodIssues(nativeParsed.error)}`
+    );
+  }
+
   throw new Error(
-    `Invalid SlimMCP config in "${filePath}": ${nativeParsed.error.message}`
+    `Invalid SlimMCP config in "${filePath}": expected either { "servers": [...] } or { "mcpServers": { ... } } (${formatZodIssues(nativeParsed.error)}).`
   );
 }

@@ -1,3 +1,4 @@
+import { resolve } from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { SSEClientTransport } from '@modelcontextprotocol/sdk/client/sse.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
@@ -24,6 +25,11 @@ export const DEFAULT_ENV_ALLOWLIST = [
 export interface UpstreamManagerOptions {
   connectTimeoutMs?: number;
   requestTimeoutMs?: number;
+  defaultCwd?: string;
+}
+
+export interface ConnectAllOptions {
+  defaultCwd?: string;
 }
 
 interface ConnectedUpstream {
@@ -289,68 +295,104 @@ export class UpstreamManager {
   private connections = new Map<string, ConnectedUpstream>();
   private defaultConnectTimeoutMs: number;
   private defaultRequestTimeoutMs: number;
+  private defaultCwd?: string;
 
   constructor(options?: UpstreamManagerOptions) {
     this.defaultConnectTimeoutMs = options?.connectTimeoutMs ?? DEFAULT_CONNECT_TIMEOUT_MS;
     this.defaultRequestTimeoutMs = options?.requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
+    this.defaultCwd = options?.defaultCwd;
   }
 
-  async connectAll(configs: UpstreamServerConfig[]): Promise<
+  async connectAll(
+    configs: UpstreamServerConfig[],
+    options?: ConnectAllOptions
+  ): Promise<
     Array<{ serverId: string; tools: RawMcpTool[] }>
   > {
     const results: Array<{ serverId: string; tools: RawMcpTool[] }> = [];
+    const fallbackCwd = options?.defaultCwd ?? this.defaultCwd;
 
-    for (const cfg of configs) {
-      const connectTimeoutMs = cfg.connectTimeoutMs ?? this.defaultConnectTimeoutMs;
-      const requestTimeoutMs = cfg.requestTimeoutMs ?? this.defaultRequestTimeoutMs;
-      let transport: Transport;
-      let connected: { client: Client; tools: RawMcpTool[] };
+    try {
+      for (const cfg of configs) {
+        const connectTimeoutMs = cfg.connectTimeoutMs ?? this.defaultConnectTimeoutMs;
+        const requestTimeoutMs = cfg.requestTimeoutMs ?? this.defaultRequestTimeoutMs;
+        let transport: Transport;
+        let connected: { client: Client; tools: RawMcpTool[] };
 
-      if (cfg.url) {
-        const preferred = cfg.transport === 'sse' ? 'sse' : 'streamable-http';
-        transport = buildRemoteTransport(cfg.url, preferred, cfg.headers);
-        try {
-          connected = await connectWithTransport(transport, connectTimeoutMs);
-        } catch (err) {
-          // If transport wasn't pinned to 'streamable-http', retry once with legacy SSE transport
-          if (cfg.transport === undefined) {
-            await transport.close().catch(() => {});
-            transport = buildRemoteTransport(cfg.url, 'sse', cfg.headers);
+        if (cfg.url) {
+          const preferred = cfg.transport === 'sse' ? 'sse' : 'streamable-http';
+          transport = buildRemoteTransport(cfg.url, preferred, cfg.headers);
+          try {
             connected = await connectWithTransport(transport, connectTimeoutMs);
-          } else {
-            throw err;
+          } catch (err) {
+            // If transport wasn't pinned to 'streamable-http', retry once with legacy SSE transport
+            if (cfg.transport === undefined) {
+              await transport.close().catch(() => {});
+              transport = buildRemoteTransport(cfg.url, 'sse', cfg.headers);
+              try {
+                connected = await connectWithTransport(transport, connectTimeoutMs);
+              } catch (retryErr) {
+                throw new Error(
+                  `Failed to connect upstream "${cfg.id}" (url=${cfg.url}): ${
+                    retryErr instanceof Error ? retryErr.message : String(retryErr)
+                  }`
+                );
+              }
+            } else {
+              throw new Error(
+                `Failed to connect upstream "${cfg.id}" (url=${cfg.url}): ${
+                  err instanceof Error ? err.message : String(err)
+                }`
+              );
+            }
+          }
+        } else {
+          if (!cfg.command) {
+            throw new Error(`Upstream "${cfg.id}" requires either "command" or "url".`);
+          }
+          const isolatedEnv = buildIsolatedChildEnv(cfg.env, cfg.envAllowlist);
+          const childCwd = cfg.cwd
+            ? fallbackCwd
+              ? resolve(fallbackCwd, cfg.cwd)
+              : cfg.cwd
+            : fallbackCwd;
+
+          try {
+            const stdioTransport = new StdioClientTransport({
+              command: cfg.command,
+              args: cfg.args ?? [],
+              env: isolatedEnv,
+              cwd: childCwd,
+              stderr: 'pipe'
+            });
+            // Drain piped stderr so noisy upstreams never deadlock on full pipe buffers
+            stdioTransport.stderr?.on('data', () => {});
+            transport = stdioTransport;
+            connected = await connectWithTransport(transport, connectTimeoutMs);
+          } catch (err) {
+            throw new Error(
+              `Failed to start upstream "${cfg.id}" (command=${cfg.command} ${(cfg.args ?? []).join(' ')}, cwd=${childCwd ?? process.cwd()}): ${
+                err instanceof Error ? err.message : String(err)
+              }`
+            );
           }
         }
-      } else {
-        if (!cfg.command) {
-          throw new Error(`Upstream "${cfg.id}" requires either "command" or "url".`);
-        }
-        const isolatedEnv = buildIsolatedChildEnv(cfg.env, cfg.envAllowlist);
 
-        const stdioTransport = new StdioClientTransport({
-          command: cfg.command,
-          args: cfg.args ?? [],
-          env: isolatedEnv,
-          cwd: cfg.cwd,
-          stderr: 'pipe'
+        this.connections.set(cfg.id, {
+          config: cfg,
+          client: connected.client,
+          transport,
+          tools: connected.tools,
+          requestTimeoutMs
         });
-        // Drain piped stderr so noisy upstreams never deadlock on full pipe buffers
-        stdioTransport.stderr?.on('data', () => {});
-        transport = stdioTransport;
-        connected = await connectWithTransport(transport, connectTimeoutMs);
+        results.push({ serverId: cfg.id, tools: connected.tools });
       }
 
-      this.connections.set(cfg.id, {
-        config: cfg,
-        client: connected.client,
-        transport,
-        tools: connected.tools,
-        requestTimeoutMs
-      });
-      results.push({ serverId: cfg.id, tools: connected.tools });
+      return results;
+    } catch (err) {
+      await this.closeAll();
+      throw err;
     }
-
-    return results;
   }
 
   async callTool(

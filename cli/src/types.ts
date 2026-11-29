@@ -14,6 +14,7 @@ export interface UpstreamServerConfig {
 
 export interface SlimMcpConfig {
   servers: UpstreamServerConfig[];
+  configDir?: string;
   redaction?: {
     enabled?: boolean;
     redactInputs?: boolean;

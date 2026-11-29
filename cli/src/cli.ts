@@ -12,6 +12,7 @@ import {
 import { countUtf8Bytes, estimateTokens } from './tokenizer.js';
 import { UpstreamManager } from './upstream.js';
 import { SLIMMCP_VERSION } from './version.js';
+import { runDemoUpstream } from './demo-upstream.js';
 
 function resolveSlimMcpHome(): string {
   const envHome = process.env.SLIMMCP_HOME?.trim();
@@ -61,7 +62,30 @@ Usage:
   slimmcp-proxy serve --config <mcp.json> [--policy <policy.json>] [--db <metrics.sqlite>] [--home <dir>]
   slimmcp-proxy benchmark --config <mcp.json> [--json]
   slimmcp-proxy stats [--db <metrics.sqlite>] [--home <dir>] [--json]
-  slimmcp-proxy status
+  slimmcp-proxy status [--home <dir>]
+  slimmcp-proxy demo-upstream [--server=<name>] [--count=<n>]
+
+Subcommands:
+  serve            Start stdio Meta-MCP proxy (discover_tools, inspect_tool_schema, invoke_tool)
+  benchmark        Measure initial tools/list schema reduction and 1-turn lookup token cost
+  stats            Show cumulative SQLite telemetry (sessions, calls, blocks, redactions, savings)
+  status           Print runtime version, license, state directory, and enabled capabilities as JSON
+  demo-upstream    Run a built-in stdio demo MCP server used by slimmcp.config.example.json
+
+Options:
+  --config <path>  Upstream MCP JSON config ({ "servers": [...] } or { "mcpServers": { ... } })
+  --policy <path>  Optional RBAC & spend-cap policy JSON (e.g. slimmcp.policy.example.json)
+  --db <path>      Override SQLite metrics DB path (default: <home>/metrics.sqlite)
+  --home <dir>     Override state directory (default: $SLIMMCP_HOME or ~/.slimmcp)
+  --json           Output machine-readable JSON (benchmark, stats)
+  -h, --help       Show this help message
+  -v, --version    Print CLI version
+
+Quickstart Examples:
+  slimmcp-proxy serve --config slimmcp.config.example.json
+  slimmcp-proxy serve --config slimmcp.config.example.json --policy slimmcp.policy.example.json
+  slimmcp-proxy stats --json   (reads telemetry recorded by serve sessions)
+  slimmcp-proxy benchmark --config slimmcp.config.example.json --json   (one-shot report; does not write stats)
 `);
 }
 
@@ -70,7 +94,7 @@ async function runBenchmark(configPath: string, asJson: boolean) {
   const upstream = new UpstreamManager();
   try {
     const t0 = performance.now();
-    const serverTools = await upstream.connectAll(cfg.servers);
+    const serverTools = await upstream.connectAll(cfg.servers, { defaultCwd: cfg.configDir });
     const indexer = new ToolIndexer();
     indexer.rebuild(serverTools);
     const savings = computeSchemaSavings(serverTools);
@@ -118,7 +142,13 @@ async function runBenchmark(configPath: string, asJson: boolean) {
 }
 
 async function main() {
-  const { cmd, flags } = parseFlags(process.argv.slice(2));
+  const argv = process.argv.slice(2);
+  if (argv[0] === 'demo-upstream') {
+    await runDemoUpstream(argv.slice(1));
+    return;
+  }
+
+  const { cmd, flags } = parseFlags(argv);
   if (flags.get('version') || cmd === 'version') {
     console.log(SLIMMCP_VERSION);
     return;
@@ -197,7 +227,7 @@ async function main() {
     const policy = typeof policyFlag === 'string' ? loadPolicyFile(policyFlag) : null;
 
     const upstream = new UpstreamManager();
-    const serverTools = await upstream.connectAll(cfg.servers);
+    const serverTools = await upstream.connectAll(cfg.servers, { defaultCwd: cfg.configDir });
     const indexer = new ToolIndexer();
     indexer.rebuild(serverTools);
 

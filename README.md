@@ -1,4 +1,4 @@
-# `slimmcp-proxy` (`v1.0.3`) — Progressive-Disclosure Meta-MCP Proxy
+# `slimmcp-proxy` (`v1.0.4`) — Progressive-Disclosure Meta-MCP Proxy
 
 [![slimmcp-proxy MCP server](https://glama.ai/mcp/servers/apexhive-hq/slimmcp-proxy/badge)](https://glama.ai/mcp/servers/apexhive-hq/slimmcp-proxy)
 
@@ -23,7 +23,7 @@
                                   |  stdio (JSON-RPC 2.0)
                                   v
 +-------------------------------------------------------------------+
-|  slimmcp-proxy v1.0.3 (cli/src/server.ts & upstream.ts)           |
+|  slimmcp-proxy v1.0.4 (cli/src/server.ts & upstream.ts)           |
 |  1. discover_tools(query, server?, limit?) -> Pure-TS BM25 index  |
 |  2. inspect_tool_schema(server, tool)      -> Lazy 1-tool schema  |
 |  3. invoke_tool(server, tool, arguments)   -> Redactor + Policy   |
@@ -66,10 +66,12 @@ Measured with `pnpm run benchmark` (`node dist/src/cli.js benchmark --config sli
 
 ```bash
 npx -y slimmcp-proxy --help
-npx -y slimmcp-proxy serve --config /abs/path/to/mcp-servers.json
+npx -y slimmcp-proxy serve --config /abs/path/to/your-mcp-servers.json
 ```
 
-### Build from Source
+### Build & Run Out-of-the-Box from Source
+
+`slimmcp.config.example.json` connects 3 built-in `stdio` demo MCP servers (`60` tools total via `demo-upstream`) so you can run `serve`, `benchmark`, and `stats --json` immediately with zero external setup:
 
 ```bash
 git clone https://github.com/apexhive-hq/slimmcp-proxy.git
@@ -77,16 +79,22 @@ cd slimmcp-proxy/cli
 pnpm install --ignore-scripts
 pnpm run build
 
-# Run the 60-tool real stdio benchmark
+# Start the Meta-MCP proxy immediately with the runnable 3-server (60-tool) example config
+node dist/src/cli.js serve --config slimmcp.config.example.json --policy slimmcp.policy.example.json
+
+# Run the 60-tool real stdio benchmark (one-shot report; does not write SQLite telemetry)
 pnpm run benchmark
+
+# Inspect cumulative SQLite telemetry recorded by `serve` sessions
+node dist/src/cli.js stats --json
 
 # Run unit, stdio, and Streamable-HTTP integration tests
 pnpm test
 ```
 
-### Upstream Config (`stdio` + Streamable-HTTP / SSE)
+### Connecting Your Own Upstream Servers (`stdio` + Streamable-HTTP / SSE)
 
-Accepts both `{ "servers": [...] }` and standard `{ "mcpServers": { ... } }`:
+Create your own `mcp-servers.json` (accepts both `{ "servers": [...] }` and standard `{ "mcpServers": { ... } }`; replace the example command/URL below with your real MCP servers):
 
 ```json
 {
@@ -126,10 +134,10 @@ Accepts both `{ "servers": [...] }` and standard `{ "mcpServers": { ... } }`:
 
 ## Security & Telemetry Features
 
-- **Fail-Closed Secret Redaction (Default On):** Masks AWS keys, GitHub/GitLab/npm/HuggingFace/GCP/Stripe/OpenAI/Slack tokens, JWTs, Bearer headers, URL credentials, PEM private keys, hex keys, mnemonic seed phrases, and sensitive JSON object keys (`secret`, `token`, `password`, `apiKey`, `privateKey`, `mnemonic`, `authorization`, `cookie`, `credential`) — failing closed at `depth > 24` with `[REDACTED:MAX_DEPTH_EXCEEDED]`.
+- **Fail-Closed Secret Redaction (Default On):** Masks AWS keys, GitHub/GitLab/npm/HuggingFace/GCP/Stripe/OpenAI/Slack tokens, JWTs, Bearer headers, URL credentials, PEM private keys, hex keys, mnemonic seed phrases, and sensitive JSON object keys (`secret`, `token`, `password`, `apiKey`, `privateKey`, `mnemonic`, `authorization`, `cookie`, `credential`) — failing closed at `depth > 24` with `[REDACTED:MAX_DEPTH_EXCEEDED]`. Note: `redactInputs` defaults to `true`, replacing matched secrets before forwarding arguments to upstreams (set `"redaction": { "redactInputs": false }` to mask outputs only).
 - **Policy-as-Code (`--policy slimmcp.policy.json`):** Linear-time glob `allow`/`deny` tool rules with strict **deny-overrides** precedence, per-tool call budgets, and session `x402` USDC spend caps enforced locally.
 - **Child Process Env Isolation & Timeouts:** `stdio` upstreams receive only a minimal safe environment allowlist (`PATH`, `HOME`, `USERPROFILE`, `SYSTEMROOT`, `COMSPEC`, `TMP`, `TEMP`, `LANG`, `NODE_ENV`) plus explicit `env`/`envAllowlist` — host CI secrets like `GITHUB_TOKEN` or `NPM_TOKEN` are never blindly inherited. Configurable `connectTimeoutMs` and `requestTimeoutMs` ensure hung upstreams fail cleanly.
-- **SQLite Telemetry (`node:sqlite`):** Inspect cumulative bytes/tokens saved and proxy latency via `node dist/src/cli.js stats --json`.
+- **SQLite Telemetry (`node:sqlite`):** `serve` records session savings, tool calls, policy blocks, and redactions to SQLite; inspect cumulative metrics via `node dist/src/cli.js stats --json` (`benchmark` does not write to the telemetry ledger).
 
 ---
 

@@ -1,19 +1,25 @@
 {
   "servers": [
     {
-      "id": "filesystem",
-      "command": "npx",
-      "args": ["-y", "@modelcontextprotocol/server-filesystem", "/abs/path/to/workspace"],
+      "id": "demo-devtools",
+      "command": "node",
+      "args": ["./dist/src/cli.js", "demo-upstream", "--server=devtools", "--count=20"],
       "connectTimeoutMs": 15000,
       "requestTimeoutMs": 30000
     },
     {
-      "id": "remote-docs",
-      "transport": "streamable-http",
-      "url": "https://mcp.example.com/mcp",
-      "headers": {
-        "Authorization": "Bearer YOUR_MCP_TOKEN"
-      }
+      "id": "demo-cloud",
+      "command": "node",
+      "args": ["./dist/src/cli.js", "demo-upstream", "--server=cloud", "--count=20"],
+      "connectTimeoutMs": 15000,
+      "requestTimeoutMs": 30000
+    },
+    {
+      "id": "demo-finance",
+      "command": "node",
+      "args": ["./dist/src/cli.js", "demo-upstream", "--server=finance", "--count=20"],
+      "connectTimeoutMs": 15000,
+      "requestTimeoutMs": 30000
     }
   ],
   "redaction": {
