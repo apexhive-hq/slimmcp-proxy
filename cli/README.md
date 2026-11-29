@@ -1,4 +1,6 @@
-# `slimmcp-proxy` CLI (`v1.0.4`)
+# `slimmcp-proxy` CLI (`v1.0.5`)
+
+[![CI](https://github.com/apexhive-hq/slimmcp-proxy/actions/workflows/ci.yml/badge.svg)](https://github.com/apexhive-hq/slimmcp-proxy/actions/workflows/ci.yml)
 
 > Stop AI agents from burning context tokens loading dozens of unused MCP tool schemas. `slimmcp-proxy` exposes 3 lightweight meta-tools for BM25 discovery, lazy schema lookup, secret redaction, and RBAC across `stdio` and remote Streamable-HTTP / SSE upstream MCP servers (`Node.js >= 22.13.0`, Node 22/24 LTS).
 >
@@ -10,9 +12,14 @@
 
 ### Instant Run via npm (`npx`)
 
+Works from any directory with zero ENOENT errors using `--demo` or `status`, or pass your own `./mcp-servers.json`:
+
 ```bash
 npx -y slimmcp-proxy --help
-npx -y slimmcp-proxy serve --config /abs/path/to/mcp-servers.json
+npx -y slimmcp-proxy status
+npx -y slimmcp-proxy benchmark --demo
+npx -y slimmcp-proxy serve --demo
+npx -y slimmcp-proxy serve --config ./mcp-servers.json
 ```
 
 ### Build & Run Out-of-the-Box from Source
@@ -37,4 +44,4 @@ node dist/src/cli.js stats --json
 
 ---
 
-License: MIT · Support: `apexhive.hq@proton.me`.
+License: [MIT](LICENSE) · Security: [SECURITY.md](https://github.com/apexhive-hq/slimmcp-proxy/blob/main/SECURITY.md) · Support: `apexhive.hq@proton.me`.

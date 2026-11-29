@@ -1,5 +1,6 @@
-# `slimmcp-proxy` (`v1.0.4`) — Progressive-Disclosure Meta-MCP Proxy
+# `slimmcp-proxy` (`v1.0.5`) — Progressive-Disclosure Meta-MCP Proxy
 
+[![CI](https://github.com/apexhive-hq/slimmcp-proxy/actions/workflows/ci.yml/badge.svg)](https://github.com/apexhive-hq/slimmcp-proxy/actions/workflows/ci.yml)
 [![slimmcp-proxy MCP server](https://glama.ai/mcp/servers/apexhive-hq/slimmcp-proxy/badge)](https://glama.ai/mcp/servers/apexhive-hq/slimmcp-proxy)
 
 > Stop AI agents from burning context tokens loading dozens of unused MCP tool schemas. `slimmcp-proxy` sits in front of your `stdio`, Streamable-HTTP, and SSE MCP servers and exposes just **3 lightweight meta-tools** for BM25 tool discovery, lazy single-tool schema inspection, fail-closed secret redaction, and local RBAC policy enforcement.
@@ -23,7 +24,7 @@
                                   |  stdio (JSON-RPC 2.0)
                                   v
 +-------------------------------------------------------------------+
-|  slimmcp-proxy v1.0.4 (cli/src/server.ts & upstream.ts)           |
+|  slimmcp-proxy v1.0.5 (cli/src/server.ts & upstream.ts)           |
 |  1. discover_tools(query, server?, limit?) -> Pure-TS BM25 index  |
 |  2. inspect_tool_schema(server, tool)      -> Lazy 1-tool schema  |
 |  3. invoke_tool(server, tool, arguments)   -> Redactor + Policy   |
@@ -64,9 +65,19 @@ Measured with `pnpm run benchmark` (`node dist/src/cli.js benchmark --config sli
 
 ### Instant Run via npm (`npx`)
 
+Run from any directory with zero local setup using the bundled 60-tool demo (`--demo`), or pass your own `--config ./mcp-servers.json`:
+
 ```bash
 npx -y slimmcp-proxy --help
-npx -y slimmcp-proxy serve --config /abs/path/to/your-mcp-servers.json
+npx -y slimmcp-proxy status
+npx -y slimmcp-proxy benchmark --demo
+npx -y slimmcp-proxy serve --demo
+```
+
+To proxy your own upstream servers, create `./mcp-servers.json` (see template below) and run:
+
+```bash
+npx -y slimmcp-proxy serve --config ./mcp-servers.json
 ```
 
 ### Build & Run Out-of-the-Box from Source
@@ -141,4 +152,4 @@ Create your own `mcp-servers.json` (accepts both `{ "servers": [...] }` and stan
 
 ---
 
-License: [MIT](LICENSE) · Support: `apexhive.hq@proton.me`.
+License: [MIT](LICENSE) · Security: [SECURITY.md](SECURITY.md) · Support: `apexhive.hq@proton.me`.

@@ -1,5 +1,7 @@
 #!/usr/bin/env node
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { loadSlimMcpConfig } from './config.js';
 import { ToolIndexer } from './indexer.js';
 import { MetricsLedger } from './ledger.js';
@@ -21,7 +23,18 @@ function resolveSlimMcpHome(): string {
   return join(baseHome, '.slimmcp');
 }
 
-const BOOLEAN_FLAGS = new Set(['help', 'version', 'json']);
+const BOOLEAN_FLAGS = new Set(['help', 'version', 'json', 'demo']);
+
+function resolveBundledDemoConfig(): string {
+  const candidates = [
+    fileURLToPath(new URL('../../slimmcp.config.example.json', import.meta.url)),
+    fileURLToPath(new URL('../slimmcp.config.example.json', import.meta.url))
+  ];
+  for (const candidate of candidates) {
+    if (existsSync(candidate)) return candidate;
+  }
+  throw new Error('Bundled slimmcp.config.example.json could not be located.');
+}
 
 function parseFlags(argv: string[]): { cmd: string; flags: Map<string, string | boolean> } {
   const flags = new Map<string, string | boolean>();
@@ -59,8 +72,8 @@ function printHelp() {
   console.log(`slimmcp-proxy v${SLIMMCP_VERSION} — Progressive-Disclosure Meta-MCP Proxy (MIT)
 
 Usage:
-  slimmcp-proxy serve --config <mcp.json> [--policy <policy.json>] [--db <metrics.sqlite>] [--home <dir>]
-  slimmcp-proxy benchmark --config <mcp.json> [--json]
+  slimmcp-proxy serve (--config <mcp.json> | --demo) [--policy <policy.json>] [--db <metrics.sqlite>] [--home <dir>]
+  slimmcp-proxy benchmark (--config <mcp.json> | --demo) [--json]
   slimmcp-proxy stats [--db <metrics.sqlite>] [--home <dir>] [--json]
   slimmcp-proxy status [--home <dir>]
   slimmcp-proxy demo-upstream [--server=<name>] [--count=<n>]
@@ -74,6 +87,7 @@ Subcommands:
 
 Options:
   --config <path>  Upstream MCP JSON config ({ "servers": [...] } or { "mcpServers": { ... } })
+  --demo           Use the bundled 3-server (60-tool) demo config from any working directory
   --policy <path>  Optional RBAC & spend-cap policy JSON (e.g. slimmcp.policy.example.json)
   --db <path>      Override SQLite metrics DB path (default: <home>/metrics.sqlite)
   --home <dir>     Override state directory (default: $SLIMMCP_HOME or ~/.slimmcp)
@@ -82,9 +96,11 @@ Options:
   -v, --version    Print CLI version
 
 Quickstart Examples:
-  slimmcp-proxy serve --config slimmcp.config.example.json
+  slimmcp-proxy status
+  slimmcp-proxy benchmark --demo --json            (runs bundled 60-tool demo from any directory)
+  slimmcp-proxy serve --demo                       (starts demo Meta-MCP proxy from any directory)
   slimmcp-proxy serve --config slimmcp.config.example.json --policy slimmcp.policy.example.json
-  slimmcp-proxy stats --json   (reads telemetry recorded by serve sessions)
+  slimmcp-proxy stats --json                       (reads telemetry recorded by serve sessions)
   slimmcp-proxy benchmark --config slimmcp.config.example.json --json   (one-shot report; does not write stats)
 `);
 }
@@ -203,9 +219,9 @@ async function main() {
   }
 
   if (cmd === 'benchmark') {
-    const configPath = flags.get('config');
+    const configPath = flags.get('demo') ? resolveBundledDemoConfig() : flags.get('config');
     if (typeof configPath !== 'string' || !configPath) {
-      console.error('Missing --config <path>');
+      console.error('Missing --config <path> (or pass --demo)');
       process.exit(1);
     }
     await runBenchmark(configPath, Boolean(flags.get('json')));
@@ -213,9 +229,9 @@ async function main() {
   }
 
   if (cmd === 'serve') {
-    const configPath = flags.get('config');
+    const configPath = flags.get('demo') ? resolveBundledDemoConfig() : flags.get('config');
     if (typeof configPath !== 'string' || !configPath) {
-      console.error('Missing --config <path>');
+      console.error('Missing --config <path> (or pass --demo)');
       process.exit(1);
     }
     const cfg = loadSlimMcpConfig(configPath);

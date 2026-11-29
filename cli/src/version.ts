@@ -17,7 +17,7 @@ function resolvePackageVersion(): string {
       // Try next candidate
     }
   }
-  return '1.0.4';
+  return '1.0.5';
 }
 
 export const SLIMMCP_VERSION = resolvePackageVersion();

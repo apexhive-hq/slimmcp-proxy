@@ -274,10 +274,21 @@ test('5. CLI --help, status, and serve binary work end-to-end under MIT', async 
   const shortHelpOut = execFileSync(process.execPath, [cliBin, '-h'], { encoding: 'utf8' });
   assert.ok(shortHelpOut.includes('slimmcp-proxy serve'));
   const shortVerOut = execFileSync(process.execPath, [cliBin, '-v'], { encoding: 'utf8' }).trim();
-  assert.equal(shortVerOut, '1.0.4');
+  assert.equal(shortVerOut, '1.0.5');
   const longVerOut = execFileSync(process.execPath, [cliBin, '--version'], { encoding: 'utf8' }).trim();
-  assert.equal(longVerOut, '1.0.4');
+  assert.equal(longVerOut, '1.0.5');
   assert.ok(helpOut.includes('does not write stats'));
+  assert.ok(helpOut.includes('--demo'));
+
+  // Verify --demo works from an unrelated empty temp directory with zero ENOENT
+  const demoBenchFromTemp = JSON.parse(
+    execFileSync(process.execPath, [cliBin, 'benchmark', '--demo', '--json'], {
+      cwd: tempHome,
+      encoding: 'utf8'
+    })
+  );
+  assert.equal(demoBenchFromTemp.rawToolsCount, 60);
+  assert.equal(demoBenchFromTemp.reductionPercent, 97.86);
 
   const statusOut = JSON.parse(execFileSync(process.execPath, [cliBin, 'status', '--home', tempHome], { encoding: 'utf8' }));
   assert.equal(statusOut.mode, 'open-source-mit');
@@ -313,7 +324,7 @@ test('5. CLI --help, status, and serve binary work end-to-end under MIT', async 
     args: [cliBin, 'serve', '--config', exampleConfigPath, '--policy', examplePolicyPath, '--home', tempHome],
     stderr: 'pipe'
   });
-  const exampleClient = new Client({ name: 'qa-example-client', version: '1.0.4' }, { capabilities: {} });
+  const exampleClient = new Client({ name: 'qa-example-client', version: '1.0.5' }, { capabilities: {} });
   try {
     await exampleClient.connect(exampleTransport);
     const exList = await exampleClient.listTools();
@@ -413,7 +424,7 @@ test('5. CLI --help, status, and serve binary work end-to-end under MIT', async 
     args: [cliBin, 'serve', '--config', configPath, '--home', tempHome],
     stderr: 'pipe'
   });
-  const client = new Client({ name: 'qa-test-client', version: '1.0.4' }, { capabilities: {} });
+  const client = new Client({ name: 'qa-test-client', version: '1.0.5' }, { capabilities: {} });
 
   try {
     await client.connect(transport);

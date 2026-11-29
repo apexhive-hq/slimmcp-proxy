@@ -7,12 +7,12 @@
     "url": "https://github.com/apexhive-hq/slimmcp-proxy",
     "source": "github"
   },
-  "version": "1.0.4",
+  "version": "1.0.5",
   "packages": [
     {
       "registryType": "npm",
       "identifier": "slimmcp-proxy",
-      "version": "1.0.4",
+      "version": "1.0.5",
       "transport": {
         "type": "stdio"
       }
