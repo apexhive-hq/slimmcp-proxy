@@ -15,7 +15,13 @@
       "version": "1.0.5",
       "transport": {
         "type": "stdio"
-      }
+      },
+      "packageArguments": [
+        {
+          "type": "positional",
+          "value": "serve"
+        }
+      ]
     }
   ]
 }
